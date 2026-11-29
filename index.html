@@ -554,6 +554,13 @@ document.addEventListener('DOMContentLoaded', () => {
     -webkit-appearance: none;
     appearance: none;
   }
+  /* 登入框不受唯讀影響：沒登入時 body 本來就是 readonly（initApp → initReadonly），上面那條把 #loginEmail／#loginPwd
+     也變成點不到、透明 → 別台電腦（沒記住登入）「輸不進去文字」（2026-11-29）。ID 選擇器權重高於上面的 class＋屬性選擇器。 */
+  body.readonly #loginOverlay input {
+    pointer-events: auto;
+    border-color: var(--border) !important;
+    background: var(--surface2) !important;
+  }
   body.readonly .acct-tab-close { display: none !important; }
   body.visitor-mode .account-bar { display: none !important; }
   body.visitor-mode .tabs .tab:not(.visitor-tab) { display: none !important; }
