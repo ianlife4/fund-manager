@@ -2073,6 +2073,15 @@ function flowAdjReturn(startNav, startDate, endNav, endDate, cashflows) {
   return base > 0 ? (endNav - startNav - inflow + outflow) / base * 100 : 0;
 }
 
+// 起點＝100 的績效指數：每兩點之間用 flowAdjReturn 算漲跌再連乘（時間加權的概念），加碼／出金當天線不會跳
+function flowAdjIndex(series, cashflows) {
+  let v = 100;
+  return series.map((p, i) => {
+    if (i) v = Math.max(0, v * (1 + flowAdjReturn(series[i - 1].nav, series[i - 1].date, p.nav, p.date, cashflows) / 100));
+    return v;
+  });
+}
+
 const DEFAULT_COLORS = [
   '#ef5350','#c9a84c','#66bb6a','#5c6bc0','#ff7043',
   '#26c6da','#ab47bc','#ffca28','#ec407a','#8d6e63',
@@ -4532,14 +4541,19 @@ function renderCompare() {
     return;
   }
 
-  // 每帳戶序列 + 報酬率(報酬率一律用原始淨值算,不受基準100影響)
+  // 每帳戶序列 + 報酬率。基準100 時改用指數線自己的漲跌(＝線的終點−100)，數字才會跟線一致；其他刻度用整段的 flowAdjReturn
   const stats = selAccts.map(a => {
     const idx = accounts.findIndex(x => x.id === a.id);
     const col = DEFAULT_COLORS[idx % DEFAULT_COLORS.length];
     const { series, basis } = accountNavSeries(a);
     if (!series || series.length === 0) return { a, col, series: [], basis, ret: null, last: null };
     const p0 = series[0], p1 = series[series.length - 1], last = p1.nav;
-    const ret = flowAdjReturn(p0.nav, p0.date, last, p1.date, _acctData(a).cashflows);   // 加碼入金不算賺、出金不算賠
+    const cfs = _acctData(a).cashflows;
+    if (compareBase === 'base100') {
+      const index = flowAdjIndex(series, cfs);
+      return { a, col, series, basis, ret: index[index.length - 1] - 100, last, index };
+    }
+    const ret = flowAdjReturn(p0.nav, p0.date, last, p1.date, cfs);   // 加碼入金不算賺、出金不算賠
     return { a, col, series, basis, ret, last };
   });
 
@@ -4548,12 +4562,8 @@ function renderCompare() {
     stats.sort((x, y) => (y.ret === null ? -Infinity : y.ret) - (x.ret === null ? -Infinity : x.ret));
   }
 
-  // 基準100：每條線以自身第一個正值 rebase 成 100
-  const plotOf = s => {
-    if (compareBase !== 'base100') return s.series.map(p => p.nav);
-    const b = ((s.series.find(p => p.nav > 0) || s.series[0] || {}).nav) || 1;
-    return s.series.map(p => p.nav / b * 100);
-  };
+  // 基準100：起點拉齊 100、逐段連乘，入出金不會讓線跳動（使用者 2026-12-28 選的平順版）；疊圖與格狀共用
+  const plotOf = s => s.index || s.series.map(p => p.nav);
   const yFmt = v => compareBase === 'base100' ? fmt(v, 0) : (Math.abs(v) >= 10000 ? fmt(v / 10000) + '萬' : fmt(v));
   const vFmt = v => compareBase === 'base100' ? v.toFixed(1) : fmtMoney(v);
 
@@ -4561,7 +4571,7 @@ function renderCompare() {
   if (compareView === 'overlay') {
     grid.style.display = 'block';
     grid.innerHTML = `<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;">
-        <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px;">${compareBase==='base100'?'基準100：每個帳戶起點拉齊為 100，比純績效走勢':'絕對淨值疊圖'}</div>
+        <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px;">${compareBase==='base100'?'基準100：每個帳戶起點拉齊為 100，已扣掉入出金，比純績效走勢':'絕對淨值疊圖'}</div>
         <div style="height:440px;position:relative;"><canvas id="cmpOverlay"></canvas></div>
       </div>`;
     const allDates = [...new Set(stats.flatMap(s => s.series.map(p => p.date)))].sort();
