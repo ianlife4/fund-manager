@@ -4489,7 +4489,16 @@ function accountNavSeries(acct) {
   if (compareValBasis === 'merged' && series.length > 0) {
     const unreal = _withAcct(acct, () => totalPnL());
     const last = series[series.length - 1];
-    series[series.length - 1] = { date: last.date, nav: last.nav + unreal };
+    const isFlow = c => c.type === '入金' || c.type === '出金';
+    if (cf.some(c => isFlow(c) && c.date === today) || (unreal !== 0 && cf.some(c => isFlow(c) && c.date === last.date))) {
+      // 最後一筆就是入金／出金（或今天才入出金）→ 未實現另接一點，不跟入出金疊在一起（同績效曲線頁的「目前」點）
+      const now = cf.reduce((sum, c) => c.date > today ? sum
+        : (isFlow(c) ? c.type === '入金' : c.type === '股息' || c.type === '已實現') ? sum + c.amount
+        : (c.type === '出金' || c.type === '手續費') ? sum - c.amount : sum, 0);
+      series.push({ date: today, nav: now + unreal });
+    } else {
+      series[series.length - 1] = { date: last.date, nav: last.nav + unreal };
+    }
     return { series, basis: 'merged', unreal };
   }
   return { series, basis: 'confirmed' };
@@ -4972,6 +4981,12 @@ function renderPerformance() {
       const idx = chartData.findIndex(pt => pt.date >= cut);
       data = idx <= 0 ? chartData : chartData.slice(idx - 1);
     }
+  }
+  // 最後一筆紀錄剛好是入金／出金：未實現是那之後才有的 → 後面接一個「目前」點放未實現，不要跟入出金疊在同一點。
+  // 只在畫圖時加、不存檔；下一筆紀錄（每週結算）進來後就自動不需要了
+  const lastPt = data[data.length - 1];
+  if (lastPt && unrealizedPnL !== 0 && cfEvents.some(c => c.date === lastPt.date && (c.type === '入金' || c.type === '出金'))) {
+    data = [...data, { date: '目前', type: 'now' }];
   }
   document.querySelectorAll('[data-range]').forEach(b => {
     const on = String(b.dataset.range) === String(chartRange);
